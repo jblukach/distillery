@@ -72,6 +72,20 @@ class LookupTests(unittest.TestCase):
         self.assertFalse(result['isError'])
         self.assertEqual(len(result['structuredContent']['results'][0]['cidr']), 2)
 
+    def test_missing_database(self):
+        (Path(self.directory.name) / 'cidr.duckdb').unlink()
+        error = {'error': 'Missing cidr.duckdb database'}
+        self.assertEqual(cidr.handler({'ip': '1.2.3.1'}, None), error)
+        response = cidr.handler({'rawPath': '/cidr', 'rawQueryString': 'ip=1.2.3.1'}, None)
+        self.assertEqual(response['statusCode'], 503)
+        self.assertEqual(json.loads(response['body']), error)
+        event = {'body': json.dumps({'jsonrpc': '2.0', 'id': 1, 'method': 'tools/call',
+                                     'params': {'name': 'cidr_lookup', 'arguments': {'ip': '1.2.3.1'}}})}
+        result = json.loads(cidr.handler(event, None)['body'])['result']
+        self.assertTrue(result['isError'])
+        self.assertEqual(result['structuredContent'], error)
+        self.assertEqual(json.loads(result['content'][0]['text']), error)
+
     def test_input_limits(self):
         result = cidr.handler({'ips': ['1.2.3.1'] * 300}, None)
         self.assertEqual(result['requested_count'], 300)

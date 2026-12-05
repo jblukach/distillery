@@ -72,9 +72,12 @@ def _lookup(event, body, context):
         return 400, {'error': 'At least one IP address is required'}
     if len(values) > MAX_IPS:
         return 400, {'error': f'Too many IPs requested: {len(values)}. Maximum allowed is {MAX_IPS}'}
+    database = Path(__file__).parent / 'cidr.duckdb'
+    if not database.is_file():
+        return 503, {'error': 'Missing cidr.duckdb database'}
     results = []
     cache = {}
-    with duckdb.connect(str(Path(__file__).parent / 'cidr.duckdb'), read_only=True) as db:
+    with duckdb.connect(str(database), read_only=True) as db:
         updated = db.execute('SELECT last_updated FROM metadata').fetchone()[0]
         for value in values:
             if context is not None and context.get_remaining_time_in_millis() < 1500:

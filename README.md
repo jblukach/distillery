@@ -31,7 +31,7 @@ The `ip` query parameter may be repeated or comma-separated. A `GET /cidr` witho
 }
 ```
 
-Each match has `prefix`, `region`, `service`, and `network_border_group`. `last_updated` is the feed's unmodified `createDate`; `region` at the top level is the Lambda's AWS region. Requests are limited to 300 addresses and 256 KiB bodies. Empty or oversized batches return `400`, oversized bodies return `413`, and insufficient execution time returns `503` for HTTP requests.
+Each match has `prefix`, `region`, `service`, and `network_border_group`. `last_updated` is the feed's unmodified `createDate`; `region` at the top level is the Lambda's AWS region. Requests are limited to 300 addresses and 256 KiB bodies. Empty or oversized batches return `400`, oversized bodies return `413`, and insufficient execution time or a missing `cidr.duckdb` returns `503` for HTTP requests.
 
 Direct invocation returns the payload without an HTTP envelope:
 
@@ -57,7 +57,7 @@ The `distillerybuild` Lambda runs `aws/aws.py` in `us-east-2` and downloads the 
 
 The database contains a sorted `prefixes` table with packed binary start and end addresses and AWS attributes, and a `metadata` table containing `sync_token` and `last_updated`. Binary address comparisons support the full IPv6 range without integer overflow. The database is stored in the build bucket, the successfully deployed token is stored in the `/distillery/sync-token` SSM parameter in `us-east-2`, and regional buckets hold the deployment package.
 
-Deploy initially with `cdk deploy --all` using the intended AWS account. `DistilleryStack` provisions the GitHub Actions OIDC provider and `distillery-github-actions` role, restricted to `jblukach/distillery`; set the repository's `ROLE` secret to its `GitHubActionsRoleArn` output. The workflow uses the `distillery` CodeBuild GitHub Actions runner, deploys the regional search and OIDC stacks, then deploys the builder stack in `us-east-2`. It sets `/distillery/sync-token` to the literal value `EMPTY` (Parameter Store does not accept an empty value), then synchronously invokes `distillerybuild` and checks for a successful deployment. The builder replaces `EMPTY` with the feed token only after all regional updates succeed. Pushes to `main` and manual workflow dispatches trigger this process.
+Deploy initially with `cdk deploy --all` using the intended AWS account. `DistilleryStack` provisions the GitHub Actions OIDC provider and `distillery-github-actions` role, restricted to `jblukach/distillery`; set the repository's `ROLE` secret to its `GitHubActionsRoleArn` output. The workflow uses the `distillery` CodeBuild GitHub Actions runner, deploys the regional search and OIDC stacks, then deploys the builder stack in `us-east-2`. It sets `/distillery/sync-token` to the literal value `EMPTY` (Parameter Store does not accept an empty value), then synchronously invokes `distillerybuild` and checks for a successful deployment. The builder replaces `EMPTY` with the feed token only after all regional updates succeed. Pushes to `main`, manual workflow dispatches, and a monthly schedule at 02:00 UTC on the first day of the month trigger this process.
 
 The regional `packages-use1-lukach-io`, `packages-use2-lukach-io`, and `packages-usw2-lukach-io` buckets must each contain the same `duckdb.zip` version for ARM64 Python 3.14, as in the OSINT project. The regional account parameters and CDK bootstrap qualifier `lukach` must already exist. After a manual CDK deployment, force the builder to deploy even if the feed token is unchanged:
 
