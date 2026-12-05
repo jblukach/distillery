@@ -5,6 +5,7 @@ import os
 import tempfile
 import unittest
 from pathlib import Path
+from subprocess import CompletedProcess
 from unittest.mock import MagicMock, patch
 
 from botocore.exceptions import ClientError
@@ -22,6 +23,7 @@ def load(name, path):
 
 build = load('distillery_build_handler', 'aws/aws.py')
 cidr = load('distillery_cidr_handler', 'cidr/cidr.py')
+invoke_build = load('invoke_build', 'scripts/invoke_build.py')
 
 FEED = {
     'syncToken': '123',
@@ -156,6 +158,27 @@ class BuildTests(unittest.TestCase):
         for client in self.clients.values():
             client.update_function_code.assert_called_once()
             client.get_waiter.return_value.wait.assert_called_once()
+
+
+class BuildInvocationTests(unittest.TestCase):
+    def test_checks_invocation_and_deployment_result(self):
+        cases = [
+            ({'StatusCode': 200}, {'updated': True}, False),
+            ({'StatusCode': 200, 'FunctionError': 'Unhandled'}, {'errorMessage': 'failed'}, True),
+            ({'StatusCode': 200}, {'updated': False}, True),
+        ]
+        for metadata, response, fails in cases:
+            with self.subTest(metadata=metadata, response=response):
+                def invoke(command, **kwargs):
+                    Path(command[-1]).write_text(json.dumps(response), encoding='utf-8')
+                    return CompletedProcess(command, 0, stdout=json.dumps(metadata))
+
+                with patch.object(invoke_build.subprocess, 'run', side_effect=invoke):
+                    if fails:
+                        with self.assertRaises(SystemExit):
+                            invoke_build.main()
+                    else:
+                        invoke_build.main()
 
 
 if __name__ == '__main__':

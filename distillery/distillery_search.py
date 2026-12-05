@@ -30,7 +30,7 @@ class DistillerySearch(Stack):
         function = lambda_.Function(
             self, 'cidr', function_name='cidr',
             runtime=lambda_.Runtime.PYTHON_3_14, architecture=lambda_.Architecture.ARM_64,
-            code=lambda_.Code.from_asset('cidr/bootstrap'), handler='cidr.handler',
+            code=lambda_.Code.from_asset('cidr', exclude=['*', '!cidr.py']), handler='cidr.handler',
             layers=[duckdb], timeout=Duration.seconds(30), memory_size=512,
             reserved_concurrent_executions=10,
         )

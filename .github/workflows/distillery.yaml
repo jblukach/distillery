@@ -1,0 +1,64 @@
+name: distillery
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+concurrency:
+  group: distillery-deploy
+  cancel-in-progress: false
+
+jobs:
+  search:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - aws_region: us-east-1
+            stacks: DistillerySearchUse1
+          - aws_region: us-east-2
+            stacks: DistillerySearchUse2 DistilleryStack
+          - aws_region: us-west-2
+            stacks: DistillerySearchUsw2
+    runs-on:
+      - codebuild-distillery-${{ github.run_id }}-${{ github.run_attempt }}
+    permissions:
+      id-token: write
+      contents: read
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ secrets.ROLE }}
+          aws-region: ${{ matrix.aws_region }}
+      - run: npm install -g aws-cdk
+      - run: python -m pip install -r requirements.txt boto3 duckdb
+      - run: python -m unittest discover -s tests -p 'test_*.py'
+      - run: cdk deploy ${{ matrix.stacks }} --require-approval never
+
+  build:
+    needs: search
+    runs-on:
+      - codebuild-distillery-${{ github.run_id }}-${{ github.run_attempt }}
+    permissions:
+      id-token: write
+      contents: read
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ secrets.ROLE }}
+          aws-region: us-east-2
+      - run: npm install -g aws-cdk
+      - run: python -m pip install -r requirements.txt
+      - run: cdk deploy DistilleryBuild --exclusively --require-approval never
+      - run: aws ssm put-parameter --name /distillery/sync-token --type String --value EMPTY --overwrite --region us-east-2
+      - run: python scripts/invoke_build.py

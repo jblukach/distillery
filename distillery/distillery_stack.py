@@ -86,6 +86,10 @@ class DistilleryStack(Stack):
             resources=[f'arn:{self.partition}:lambda:us-east-2:{account}:function:distillerybuild'],
         ))
         github.add_to_policy(iam.PolicyStatement(
+            actions=['ssm:PutParameter'],
+            resources=[f'arn:{self.partition}:ssm:us-east-2:{account}:parameter/distillery/sync-token'],
+        ))
+        github.add_to_policy(iam.PolicyStatement(
             actions=['ssm:GetParameter', 'ssm:GetParameters'],
             resources=[
                 f'arn:{self.partition}:ssm:{region}:{account}:parameter/cdk-bootstrap/lukach/version'

@@ -57,7 +57,9 @@ The `distillerybuild` Lambda runs `aws/aws.py` in `us-east-2` and downloads the 
 
 The database contains a sorted `prefixes` table with packed binary start and end addresses and AWS attributes, and a `metadata` table containing `sync_token` and `last_updated`. Binary address comparisons support the full IPv6 range without integer overflow. The database is stored in the build bucket, the successfully deployed token is stored in the `/distillery/sync-token` SSM parameter in `us-east-2`, and regional buckets hold the deployment package.
 
-Deploy with `cdk deploy --all` using the intended AWS account. `DistilleryStack` provisions the GitHub Actions OIDC provider and `distillery-github-actions` role, restricted to `jblukach/distillery`; its `GitHubActionsRoleArn` output is the role ARN for the workflow. The role's Lambda invoke grant is scoped to `distillerybuild` in `us-east-2`, so a workflow can make the builder its final deployment step. The regional `packages-use1-lukach-io`, `packages-use2-lukach-io`, and `packages-usw2-lukach-io` buckets must each contain the same `duckdb.zip` version for ARM64 Python 3.14, as in the OSINT project. The regional account parameters and CDK bootstrap qualifier `lukach` must already exist. Invoke the builder after deployment, or wait for the next hour. To deliberately redeploy despite an unchanged feed token, send `{"force":true}` in the invocation payload:
+Deploy initially with `cdk deploy --all` using the intended AWS account. `DistilleryStack` provisions the GitHub Actions OIDC provider and `distillery-github-actions` role, restricted to `jblukach/distillery`; set the repository's `ROLE` secret to its `GitHubActionsRoleArn` output. The workflow uses the `distillery` CodeBuild GitHub Actions runner, deploys the regional search and OIDC stacks, then deploys the builder stack in `us-east-2`. It sets `/distillery/sync-token` to the literal value `EMPTY` (Parameter Store does not accept an empty value), then synchronously invokes `distillerybuild` and checks for a successful deployment. The builder replaces `EMPTY` with the feed token only after all regional updates succeed. Pushes to `main` and manual workflow dispatches trigger this process.
+
+The regional `packages-use1-lukach-io`, `packages-use2-lukach-io`, and `packages-usw2-lukach-io` buckets must each contain the same `duckdb.zip` version for ARM64 Python 3.14, as in the OSINT project. The regional account parameters and CDK bootstrap qualifier `lukach` must already exist. After a manual CDK deployment, force the builder to deploy even if the feed token is unchanged:
 
 ```bash
 aws lambda invoke \
@@ -68,9 +70,9 @@ aws lambda invoke \
   build-response.json
 ```
 
-Add `--profile cidr` when running the command locally. The regional functions return `503` until the first successful build.
+Add `--profile cidr` when running the command locally.
 
-Because deployment is strictly controlled by the feed's `syncToken`, changes to the staged lookup code are deployed only when AWS publishes a new token. The lookup stack deploys the separate `cidr/bootstrap/cidr.py` `503` bootstrap handler; the actual `cidr/cidr.py` source is staged separately and only bundled with the database by `aws/aws.py`. Both handlers use `cidr.handler`, so the updater does not need to modify Lambda configuration.
+CDK initially deploys `cidr/cidr.py` without a database. When the search stack updates that asset, lookups cannot succeed until the builder deploys the bundled code and database. If the workflow fails before resetting the token, rerun it or invoke the builder with `force: true`; an hourly invocation may otherwise skip an unchanged feed.
 
 This is a breaking rewrite. Existing SQLite data, old provider Lambdas and their stacks are not used; CDK does not automatically delete stacks removed from the app. Before deploying, remove or otherwise migrate old stacks that own the existing `cidr` functions. If the old `DistilleryStackUse2` still owns the GitHub OIDC provider, decommission or migrate it before deploying `DistilleryStack`, then update the workflow to use the new `GitHubActionsRoleArn` output. Review resources and preserve any data you need before deleting old stacks or buckets.
 
